@@ -10,6 +10,7 @@
 #include <wchar.h>
 #include "resources.h"
 #include "cursor.h"
+#include "library.h"
 #include "update.h"
 
 #define ARRAYSIZE_INT(a) ((int)ARRAYSIZE(a))
@@ -36,7 +37,7 @@ DWORD cursor_last_error(void) {
     return error ? error : ERROR_GEN_FAILURE;
 }
 
-static void show_error(HWND dialog, const WCHAR *message, DWORD error) {
+void show_error(HWND dialog, const WCHAR *message, DWORD error) {
     WCHAR detail[340] = L"";
     WCHAR full[600];
     DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -52,7 +53,7 @@ static void show_error(HWND dialog, const WCHAR *message, DWORD error) {
     MessageBoxW(dialog, full, L"Курсор Windows", MB_OK | MB_ICONERROR);
 }
 
-static DWORD cursor_directory(WCHAR directory[MAX_PATH]) {
+DWORD cursor_directory(WCHAR directory[MAX_PATH]) {
     HRESULT result = SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE,
                                      NULL, SHGFP_TYPE_CURRENT, directory);
     if (FAILED(result)) {
@@ -164,7 +165,7 @@ static void remove_staged_file(const WCHAR *path) {
     DeleteFileW(path);
 }
 
-static DWORD validate_cursor_file(const WCHAR *path) {
+DWORD validate_cursor_file(const WCHAR *path) {
     HCURSOR cursor;
     DWORD error = open_cursor(path, &cursor);
     if (error == ERROR_SUCCESS) {
@@ -393,6 +394,7 @@ static void update_pack_dialog(HWND dialog, const PackSelection *pack) {
     SetDlgItemTextW(dialog, ID_PACK_STATUS, status);
     update_role_buttons(dialog, pack);
     EnableWindow(GetDlgItem(dialog, ID_PACK_APPLY), count != 0);
+    EnableWindow(GetDlgItem(dialog, ID_PACK_SAVE), count != 0);
 }
 
 static void browse_pack_inf(HWND dialog, PackSelection *pack) {
@@ -477,6 +479,26 @@ static DWORD stage_aero_cursor(int role, const WCHAR *directory, WCHAR path[MAX_
     }
     DWORD error = write_cursor_resource(resource, path);
     return error == ERROR_SUCCESS ? validate_cursor_file(path) : error;
+}
+
+static void save_current_pack(HWND dialog, const PackSelection *pack) {
+    CursorFiles files = pack->files;
+    if (pack->aeroRoles) {
+        WCHAR directory[MAX_PATH];
+        DWORD error = cursor_directory(directory);
+        for (int role = 0; error == ERROR_SUCCESS && role < CURSOR_ROLE_COUNT; role++) {
+            if (is_aero_cursor(pack, role)) {
+                error = stage_aero_cursor(role, directory, files.paths[role]);
+            }
+        }
+        if (error != ERROR_SUCCESS) {
+            show_error(dialog, L"Не удалось подготовить встроенные курсоры.", error);
+            return;
+        }
+    }
+    if (save_pack_to_library(instance, dialog, &files)) {
+        SetDlgItemTextW(dialog, ID_PACK_STATUS, L"Пак сохранён.");
+    }
 }
 
 static void apply_pack(HWND dialog, const PackSelection *pack) {
@@ -597,6 +619,17 @@ static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LP
             return TRUE;
         case ID_PACK_FOLDER:
             browse_pack_folder(dialog, pack);
+            return TRUE;
+        case ID_PACK_LIBRARY: {
+            CursorFiles saved = {0};
+            if (open_pack_from_library(instance, dialog, &saved)) {
+                *pack = (PackSelection){ .files = saved };
+                update_pack_dialog(dialog, pack);
+            }
+            return TRUE;
+        }
+        case ID_PACK_SAVE:
+            save_current_pack(dialog, pack);
             return TRUE;
         case ID_PACK_ASSIGN:
             assign_pack_cursor(dialog, pack);

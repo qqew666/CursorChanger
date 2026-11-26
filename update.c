@@ -10,7 +10,7 @@
 #include "update.h"
 
 #ifndef CURSORCHANGER_VERSION
-#define CURSORCHANGER_VERSION "1.3.0"
+#define CURSORCHANGER_VERSION "1.4.0"
 #endif
 
 #define BUFFER_SIZE (16 * 1024)

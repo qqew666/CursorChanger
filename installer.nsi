@@ -6,7 +6,7 @@ ManifestDPIAware true
 !include "LogicLib.nsh"
 !include "WinVer.nsh"
 
-!define VERSION "1.3.0"
+!define VERSION "1.4.0"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CursorChanger"
 
 Var UpdatePid

@@ -18,8 +18,11 @@ typedef struct {
 extern const CursorRole cursor_roles[CURSOR_ROLE_COUNT];
 
 DWORD cursor_last_error(void);
+void show_error(HWND dialog, const WCHAR *message, DWORD error);
+DWORD cursor_directory(WCHAR directory[MAX_PATH]);
 const WCHAR *cursor_extension(const WCHAR *path);
 DWORD open_cursor(const WCHAR *path, HCURSOR *cursor);
+DWORD validate_cursor_file(const WCHAR *path);
 
 DWORD import_cursor_inf(const WCHAR *path, CursorFiles *files, WCHAR missing[MAX_PATH]);
 DWORD import_cursor_folder(const WCHAR *folder, CursorFiles *files);
