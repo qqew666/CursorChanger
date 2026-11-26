@@ -10,6 +10,7 @@
 #include <wchar.h>
 #include "resources.h"
 #include "cursor.h"
+#include "update.h"
 
 #define ARRAYSIZE_INT(a) ((int)ARRAYSIZE(a))
 #define CURSOR_LIMIT (16u * 1024u * 1024u)
@@ -671,6 +672,11 @@ static INT_PTR CALLBACK main_dialog(HWND dialog, UINT message, WPARAM wParam, LP
         case ID_APPLY:
             if (preview) {
                 apply_cursor(dialog);
+            }
+            return TRUE;
+        case ID_UPDATE:
+            if (show_update_dialog(instance, dialog)) {
+                EndDialog(dialog, 0);
             }
             return TRUE;
         case ID_PACK: {
