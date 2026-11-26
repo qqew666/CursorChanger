@@ -1,0 +1,12 @@
+#define ID_MAIN 100
+#define ID_ICON 101
+#define ID_PRESET 110
+#define ID_BROWSE 111
+#define ID_PREVIEW 112
+#define ID_APPLY 113
+#define ID_RESTORE 114
+#define ID_STATUS 115
+#define ID_SELECTION 116
+#define ID_BLUE 201
+#define ID_MINT 202
+#define ID_DARK 203

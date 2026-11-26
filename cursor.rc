@@ -1,0 +1,58 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "resources.h"
+
+LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+
+ID_ICON ICON "assets/app.ico"
+ID_BLUE CURSOR "assets/blue.cur"
+ID_MINT CURSOR "assets/mint.cur"
+ID_DARK CURSOR "assets/dark.cur"
+ID_BLUE RCDATA "assets/blue.cur"
+ID_MINT RCDATA "assets/mint.cur"
+ID_DARK RCDATA "assets/dark.cur"
+1 RT_MANIFEST "cursor.manifest"
+
+ID_MAIN DIALOGEX 0, 0, 325, 181
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "Курсор Windows"
+FONT 10, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "Основной указатель мыши", -1, 14, 13, 296, 14
+    LTEXT "&Выберите вариант", -1, 14, 37, 173, 11
+    COMBOBOX ID_PRESET, 14, 50, 173, 70, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "&Открыть файл…", ID_BROWSE, 14, 72, 173, 17
+    LTEXT "", ID_SELECTION, 14, 96, 173, 24, SS_NOPREFIX | SS_ENDELLIPSIS
+
+    LTEXT "Предпросмотр", -1, 203, 37, 107, 11
+    CONTROL "", ID_PREVIEW, "Static", WS_BORDER | SS_OWNERDRAW | SS_NOTIFY, 203, 50, 107, 56
+    LTEXT "Наведите мышь на образец", -1, 203, 109, 107, 21
+
+    DEFPUSHBUTTON "&Установить курсор", ID_APPLY, 14, 130, 138, 20
+    PUSHBUTTON "&Восстановить прежний", ID_RESTORE, 159, 130, 151, 20
+    LTEXT "", ID_STATUS, 14, 158, 296, 17, SS_NOPREFIX
+END
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3fL
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041904b0"
+        BEGIN
+            VALUE "FileDescription", "Курсор Windows"
+            VALUE "FileVersion", "1.0"
+            VALUE "OriginalFilename", "CursorChanger.exe"
+            VALUE "ProductName", "Курсор Windows"
+            VALUE "ProductVersion", "1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0419, 1200
+    END
+END
