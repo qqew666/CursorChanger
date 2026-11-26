@@ -12,6 +12,24 @@ ID_DARK CURSOR "assets/dark.cur"
 ID_BLUE RCDATA "assets/blue.cur"
 ID_MINT RCDATA "assets/mint.cur"
 ID_DARK RCDATA "assets/dark.cur"
+// Resource IDs follow the order of cursor_roles.
+(ID_AERO_FIRST + 0) RCDATA "assets/frutiger-aero/Arrow.cur"
+(ID_AERO_FIRST + 1) RCDATA "assets/frutiger-aero/Help.cur"
+ID_AERO_APP_STARTING RCDATA "assets/frutiger-aero/AppStarting.ani"
+ID_AERO_WAIT RCDATA "assets/frutiger-aero/Wait.ani"
+(ID_AERO_FIRST + 4) RCDATA "assets/frutiger-aero/Crosshair.cur"
+(ID_AERO_FIRST + 5) RCDATA "assets/frutiger-aero/IBeam.cur"
+(ID_AERO_FIRST + 6) RCDATA "assets/frutiger-aero/NWPen.cur"
+(ID_AERO_FIRST + 7) RCDATA "assets/frutiger-aero/No.cur"
+(ID_AERO_FIRST + 8) RCDATA "assets/frutiger-aero/SizeNS.cur"
+(ID_AERO_FIRST + 9) RCDATA "assets/frutiger-aero/SizeWE.cur"
+(ID_AERO_FIRST + 10) RCDATA "assets/frutiger-aero/SizeNWSE.cur"
+(ID_AERO_FIRST + 11) RCDATA "assets/frutiger-aero/SizeNESW.cur"
+(ID_AERO_FIRST + 12) RCDATA "assets/frutiger-aero/SizeAll.cur"
+(ID_AERO_FIRST + 13) RCDATA "assets/frutiger-aero/UpArrow.cur"
+(ID_AERO_FIRST + 14) RCDATA "assets/frutiger-aero/Hand.cur"
+(ID_AERO_FIRST + 15) RCDATA "assets/frutiger-aero/Pin.cur"
+(ID_AERO_FIRST + 16) RCDATA "assets/frutiger-aero/Person.cur"
 1 RT_MANIFEST "cursor.manifest"
 
 ID_MAIN DIALOGEX 0, 0, 325, 181
@@ -42,6 +60,7 @@ FONT 10, "Segoe UI", 400, 0, 1
 BEGIN
     PUSHBUTTON "Открыть &INF…", ID_PACK_INF, 14, 12, 105, 18
     PUSHBUTTON "Выбрать &папку…", ID_PACK_FOLDER, 125, 12, 115, 18
+    PUSHBUTTON "Frutiger &Aero", ID_PACK_AERO, 246, 12, 115, 18
     CONTROL "", ID_PACK_ROLES, "SysListView32", WS_BORDER | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 14, 38, 347, 178
     PUSHBUTTON "&Назначить файл…", ID_PACK_ASSIGN, 14, 222, 117, 18
     PUSHBUTTON "У&брать файл", ID_PACK_CLEAR, 137, 222, 95, 18
@@ -51,8 +70,8 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,2,0,0
+PRODUCTVERSION 1,2,0,0
 FILEFLAGSMASK 0x3fL
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
@@ -62,10 +81,10 @@ BEGIN
         BLOCK "041904b0"
         BEGIN
             VALUE "FileDescription", "Курсор Windows"
-            VALUE "FileVersion", "1.1.0"
+            VALUE "FileVersion", "1.2.0"
             VALUE "OriginalFilename", "CursorChanger.exe"
             VALUE "ProductName", "Курсор Windows"
-            VALUE "ProductVersion", "1.1.0"
+            VALUE "ProductVersion", "1.2.0"
         END
     END
     BLOCK "VarFileInfo"

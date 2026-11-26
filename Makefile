@@ -4,6 +4,7 @@ WIN_RC ?= $(MINGW_PREFIX)windres
 CFLAGS ?= -O2 -Wall -Wextra
 LDLIBS = -lcomctl32 -lcomdlg32 -lgdi32 -lshell32 -lole32 -ladvapi32 -lsetupapi
 ASSETS = assets/app.ico assets/blue.cur assets/dark.cur assets/mint.cur
+ASSETS += $(wildcard assets/frutiger-aero/*.cur assets/frutiger-aero/*.ani)
 SOURCES = cursor.c pack.c settings.c
 
 .PHONY: all clean

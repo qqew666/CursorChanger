@@ -116,12 +116,12 @@ DWORD open_cursor(const WCHAR *path, HCURSOR *cursor) {
     return *cursor ? ERROR_SUCCESS : cursor_last_error();
 }
 
-static DWORD write_preset(int index, const WCHAR *path) {
+static DWORD write_cursor_resource(UINT resourceId, const WCHAR *path) {
     if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
         return ERROR_SUCCESS;
     }
 
-    HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(presets[index].resource), RT_RCDATA);
+    HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
     if (!resource) {
         return cursor_last_error();
     }
@@ -218,7 +218,7 @@ static DWORD install_file(void) {
                                  presets[selectedPreset].filename))) {
         return ERROR_FILENAME_EXCED_RANGE;
     }
-    error = write_preset(selectedPreset, path);
+    error = write_cursor_resource(presets[selectedPreset].resource, path);
     if (error == ERROR_SUCCESS) {
         error = validate_cursor_file(path);
     }
@@ -354,29 +354,47 @@ static void browse_cursor(HWND dialog) {
     SetFocus(GetDlgItem(dialog, ID_APPLY));
 }
 
+typedef struct {
+    CursorFiles files;
+    DWORD aeroRoles;
+} PackSelection;
+
+static BOOL is_aero_cursor(const PackSelection *pack, int role) {
+    return (pack->aeroRoles & (1u << role)) != 0;
+}
+
+static BOOL has_pack_cursor(const PackSelection *pack, int role) {
+    return *pack->files.paths[role] || is_aero_cursor(pack, role);
+}
+
 static int selected_role(HWND dialog) {
     return ListView_GetNextItem(GetDlgItem(dialog, ID_PACK_ROLES), -1, LVNI_SELECTED);
 }
 
-static void update_pack_dialog(HWND dialog, const CursorFiles *files) {
+static void update_role_buttons(HWND dialog, const PackSelection *pack) {
+    int role = selected_role(dialog);
+    EnableWindow(GetDlgItem(dialog, ID_PACK_ASSIGN), role >= 0);
+    EnableWindow(GetDlgItem(dialog, ID_PACK_CLEAR), role >= 0 && has_pack_cursor(pack, role));
+}
+
+static void update_pack_dialog(HWND dialog, const PackSelection *pack) {
     HWND list = GetDlgItem(dialog, ID_PACK_ROLES);
     int count = 0;
     for (int role = 0; role < CURSOR_ROLE_COUNT; role++) {
-        const WCHAR *path = files->paths[role];
-        const WCHAR *caption = *path ? cursor_filename(path) : L"—";
+        const WCHAR *path = pack->files.paths[role];
+        const WCHAR *caption = is_aero_cursor(pack, role) ? L"Frutiger Aero" :
+                              *path ? cursor_filename(path) : L"—";
         ListView_SetItemText(list, role, 1, (LPWSTR)caption);
-        count += *path != L'\0';
+        count += has_pack_cursor(pack, role);
     }
     WCHAR status[80];
     StringCchPrintfW(status, ARRAYSIZE(status), L"Назначено %d из %d указателей.", count, CURSOR_ROLE_COUNT);
     SetDlgItemTextW(dialog, ID_PACK_STATUS, status);
-    int role = selected_role(dialog);
-    EnableWindow(GetDlgItem(dialog, ID_PACK_ASSIGN), role >= 0);
-    EnableWindow(GetDlgItem(dialog, ID_PACK_CLEAR), role >= 0 && *files->paths[role]);
+    update_role_buttons(dialog, pack);
     EnableWindow(GetDlgItem(dialog, ID_PACK_APPLY), count != 0);
 }
 
-static void browse_pack_inf(HWND dialog, CursorFiles *files) {
+static void browse_pack_inf(HWND dialog, PackSelection *pack) {
     WCHAR path[MAX_PATH];
     if (!browse_file(dialog, L"Файлы схем курсоров (*.inf)\0*.inf\0",
                       L"Откройте INF из папки с курсорами", path, ARRAYSIZE(path))) {
@@ -397,11 +415,11 @@ static void browse_pack_inf(HWND dialog, CursorFiles *files) {
         show_error(dialog, message, error);
         return;
     }
-    *files = imported;
-    update_pack_dialog(dialog, files);
+    *pack = (PackSelection){ .files = imported };
+    update_pack_dialog(dialog, pack);
 }
 
-static void browse_pack_folder(HWND dialog, CursorFiles *files) {
+static void browse_pack_folder(HWND dialog, PackSelection *pack) {
     HRESULT initialized = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     if (FAILED(initialized)) {
         show_error(dialog, L"Не удалось открыть выбор папки.", HRESULT_CODE(initialized));
@@ -418,8 +436,8 @@ static void browse_pack_folder(HWND dialog, CursorFiles *files) {
         DWORD error = SHGetPathFromIDListW(item, folder) ? import_cursor_folder(folder, &imported)
                                                         : ERROR_PATH_NOT_FOUND;
         if (error == ERROR_SUCCESS) {
-            *files = imported;
-            update_pack_dialog(dialog, files);
+            *pack = (PackSelection){ .files = imported };
+            update_pack_dialog(dialog, pack);
         } else if (error == ERROR_NOT_FOUND) {
             MessageBoxW(dialog, L"По именам файлов не удалось определить роли. "
                         L"Выберите роль в списке и нажмите «Назначить файл».",
@@ -432,7 +450,7 @@ static void browse_pack_folder(HWND dialog, CursorFiles *files) {
     CoUninitialize();
 }
 
-static void assign_pack_cursor(HWND dialog, CursorFiles *files) {
+static void assign_pack_cursor(HWND dialog, PackSelection *pack) {
     int role = selected_role(dialog);
     WCHAR path[MAX_PATH];
     if (role < 0 || !browse_file(dialog, cursorFilter, cursor_roles[role].title, path, ARRAYSIZE(path))) {
@@ -441,14 +459,26 @@ static void assign_pack_cursor(HWND dialog, CursorFiles *files) {
 
     DWORD error = validate_cursor_file(path);
     if (error == ERROR_SUCCESS) {
-        StringCchCopyW(files->paths[role], MAX_PATH, path);
-        update_pack_dialog(dialog, files);
+        StringCchCopyW(pack->files.paths[role], MAX_PATH, path);
+        pack->aeroRoles &= ~(1u << role);
+        update_pack_dialog(dialog, pack);
     } else {
         show_error(dialog, L"Не удалось открыть курсор. Выберите исправный файл .cur или .ani.", error);
     }
 }
 
-static void apply_pack(HWND dialog, const CursorFiles *files) {
+static DWORD stage_aero_cursor(int role, const WCHAR *directory, WCHAR path[MAX_PATH]) {
+    UINT resource = ID_AERO_FIRST + role;
+    const WCHAR *extension = resource == ID_AERO_APP_STARTING || resource == ID_AERO_WAIT ? L".ani" : L".cur";
+    if (FAILED(StringCchPrintfW(path, MAX_PATH, L"%ls\\FrutigerAero-1-%ls%ls",
+                               directory, cursor_roles[role].key, extension))) {
+        return ERROR_FILENAME_EXCED_RANGE;
+    }
+    DWORD error = write_cursor_resource(resource, path);
+    return error == ERROR_SUCCESS ? validate_cursor_file(path) : error;
+}
+
+static void apply_pack(HWND dialog, const PackSelection *pack) {
     WCHAR directory[MAX_PATH];
     DWORD error = cursor_directory(directory);
     if (error != ERROR_SUCCESS) {
@@ -460,12 +490,19 @@ static void apply_pack(HWND dialog, const CursorFiles *files) {
     BOOL created[CURSOR_ROLE_COUNT] = {FALSE}, rollbackFailed = FALSE;
     int role;
     for (role = 0; role < CURSOR_ROLE_COUNT; role++) {
-        const WCHAR *source = files->paths[role];
+        if (is_aero_cursor(pack, role)) {
+            error = stage_aero_cursor(role, directory, staged.paths[role]);
+            if (error != ERROR_SUCCESS) {
+                break;
+            }
+            continue;
+        }
+        const WCHAR *source = pack->files.paths[role];
         if (!*source) {
             continue;
         }
         int duplicate = 0;
-        while (duplicate < role && _wcsicmp(files->paths[duplicate], source) != 0) {
+        while (duplicate < role && _wcsicmp(pack->files.paths[duplicate], source) != 0) {
             duplicate++;
         }
         if (duplicate < role) {
@@ -495,8 +532,9 @@ static void apply_pack(HWND dialog, const CursorFiles *files) {
 
     if (role < CURSOR_ROLE_COUNT) {
         WCHAR message[MAX_PATH + 100];
-        StringCchPrintfW(message, ARRAYSIZE(message), L"Не удалось сохранить курсор «%ls».",
-                         cursor_filename(files->paths[role]));
+        const WCHAR *name = is_aero_cursor(pack, role) ? cursor_roles[role].title :
+                            cursor_filename(pack->files.paths[role]);
+        StringCchPrintfW(message, ARRAYSIZE(message), L"Не удалось сохранить курсор «%ls».", name);
         show_error(dialog, message, error);
     } else {
         show_error(dialog, rollbackFailed ? L"Не удалось полностью вернуть настройки. "
@@ -505,10 +543,10 @@ static void apply_pack(HWND dialog, const CursorFiles *files) {
 }
 
 static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) {
-    CursorFiles *files = (CursorFiles *)GetWindowLongPtrW(dialog, DWLP_USER);
+    PackSelection *pack = (PackSelection *)GetWindowLongPtrW(dialog, DWLP_USER);
     switch (message) {
     case WM_INITDIALOG: {
-        files = (CursorFiles *)lParam;
+        pack = (PackSelection *)lParam;
         SetWindowLongPtrW(dialog, DWLP_USER, lParam);
         HWND list = GetDlgItem(dialog, ID_PACK_ROLES);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -518,7 +556,7 @@ static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LP
             .mask = LVCF_TEXT | LVCF_WIDTH, .pszText = L"Роль указателя", .cx = box.right * 43 / 100,
         };
         ListView_InsertColumn(list, 0, &column);
-        column.pszText = L"Файл";
+        column.pszText = L"Курсор";
         column.cx = box.right - column.cx - GetSystemMetrics(SM_CXVSCROLL);
         ListView_InsertColumn(list, 1, &column);
         for (int role = 0; role < CURSOR_ROLE_COUNT; role++) {
@@ -526,7 +564,7 @@ static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LP
             ListView_InsertItem(list, &item);
         }
         ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-        update_pack_dialog(dialog, files);
+        update_pack_dialog(dialog, pack);
         return TRUE;
     }
     case WM_NOTIFY: {
@@ -534,15 +572,13 @@ static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LP
         if (notice->idFrom == ID_PACK_ROLES) {
             if (notice->code == NM_DBLCLK) {
                 if (((const NMITEMACTIVATE *)lParam)->iItem >= 0) {
-                    assign_pack_cursor(dialog, files);
+                    assign_pack_cursor(dialog, pack);
                 }
             } else if (notice->code == LVN_ITEMCHANGED) {
                 const NMLISTVIEW *change = (const NMLISTVIEW *)lParam;
                 if ((change->uChanged & LVIF_STATE) &&
                     ((change->uNewState ^ change->uOldState) & LVIS_SELECTED)) {
-                    int role = selected_role(dialog);
-                    EnableWindow(GetDlgItem(dialog, ID_PACK_ASSIGN), role >= 0);
-                    EnableWindow(GetDlgItem(dialog, ID_PACK_CLEAR), role >= 0 && *files->paths[role]);
+                    update_role_buttons(dialog, pack);
                 }
             }
         }
@@ -550,25 +586,31 @@ static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LP
     }
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
+        case ID_PACK_AERO:
+            *pack = (PackSelection){ .aeroRoles = (1u << CURSOR_ROLE_COUNT) - 1 };
+            update_pack_dialog(dialog, pack);
+            SetFocus(GetDlgItem(dialog, ID_PACK_APPLY));
+            return TRUE;
         case ID_PACK_INF:
-            browse_pack_inf(dialog, files);
+            browse_pack_inf(dialog, pack);
             return TRUE;
         case ID_PACK_FOLDER:
-            browse_pack_folder(dialog, files);
+            browse_pack_folder(dialog, pack);
             return TRUE;
         case ID_PACK_ASSIGN:
-            assign_pack_cursor(dialog, files);
+            assign_pack_cursor(dialog, pack);
             return TRUE;
         case ID_PACK_CLEAR: {
             int role = selected_role(dialog);
             if (role >= 0) {
-                *files->paths[role] = L'\0';
-                update_pack_dialog(dialog, files);
+                *pack->files.paths[role] = L'\0';
+                pack->aeroRoles &= ~(1u << role);
+                update_pack_dialog(dialog, pack);
             }
             return TRUE;
         }
         case ID_PACK_APPLY:
-            apply_pack(dialog, files);
+            apply_pack(dialog, pack);
             return TRUE;
         case IDCANCEL:
             EndDialog(dialog, IDCANCEL);
@@ -632,7 +674,7 @@ static INT_PTR CALLBACK main_dialog(HWND dialog, UINT message, WPARAM wParam, LP
             }
             return TRUE;
         case ID_PACK: {
-            CursorFiles pack = {0};
+            PackSelection pack = {0};
             INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(ID_PACK_DIALOG),
                                               dialog, pack_dialog, (LPARAM)&pack);
             update_restore_button(dialog);

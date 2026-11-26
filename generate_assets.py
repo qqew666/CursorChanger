@@ -1,4 +1,3 @@
-import io
 import struct
 from pathlib import Path
 
@@ -37,24 +36,35 @@ def dib(image):
     return header + colors + mask
 
 
-for name, fill, outline in (
-    ("blue", "#32b8ff", "#172943"),
-    ("mint", "#63f2bc", "#173c35"),
-    ("dark", "#191e2c", "#ffffff"),
-):
-    sizes = (32, 48, 64)
-    directory = bytearray(struct.pack("<HHH", 0, 2, len(sizes)))
-    images = bytearray()
-    for size in sizes:
-        bitmap = dib(arrow(size, fill, outline))
-        directory.extend(struct.pack("<BBBBHHII", size, size, 0, 0,
-                                     round(3 * size / 32), round(2 * size / 32),
-                                     len(bitmap), 6 + 16 * len(sizes) + len(images)))
-        images.extend(bitmap)
-    (ASSETS / f"{name}.cur").write_bytes(directory + images)
+def cursor_file(images, hotspot):
+    directory = bytearray(struct.pack("<HHH", 0, 2, len(images)))
+    data = bytearray()
+    for image in images:
+        width, height = image.size
+        bitmap = dib(image)
+        offset = 6 + 16 * len(images) + len(data)
+        directory.extend(struct.pack("<BBBBHHII", width, height, 0, 0,
+                                     round(hotspot[0] * width / 32), round(hotspot[1] * height / 32),
+                                     len(bitmap), offset))
+        data.extend(bitmap)
+    return directory + data
 
-icon = Image.new("RGBA", (256, 256))
-draw = ImageDraw.Draw(icon)
-draw.rounded_rectangle((10, 10, 245, 245), radius=56, fill="#193558")
-icon.alpha_composite(arrow(171, "#5fcaff", "#edf8ff"), (55, 35))
-icon.save(ASSETS / "app.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
+
+def main():
+    for name, fill, outline in (
+        ("blue", "#32b8ff", "#172943"),
+        ("mint", "#63f2bc", "#173c35"),
+        ("dark", "#191e2c", "#ffffff"),
+    ):
+        images = [arrow(size, fill, outline) for size in (32, 48, 64)]
+        (ASSETS / f"{name}.cur").write_bytes(cursor_file(images, (3, 2)))
+
+    icon = Image.new("RGBA", (256, 256))
+    draw = ImageDraw.Draw(icon)
+    draw.rounded_rectangle((10, 10, 245, 245), radius=56, fill="#193558")
+    icon.alpha_composite(arrow(171, "#5fcaff", "#edf8ff"), (55, 35))
+    icon.save(ASSETS / "app.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
+
+
+if __name__ == "__main__":
+    main()
