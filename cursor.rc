@@ -1,5 +1,6 @@
 #pragma code_page(65001)
 #include <windows.h>
+#include <commctrl.h>
 #include "resources.h"
 
 LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
@@ -18,7 +19,8 @@ STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEB
 CAPTION "Курсор Windows"
 FONT 10, "Segoe UI", 400, 0, 1
 BEGIN
-    LTEXT "Основной указатель мыши", -1, 14, 13, 296, 14
+    LTEXT "Основной указатель мыши", -1, 14, 13, 173, 14
+    PUSHBUTTON "Пак курсоров…", ID_PACK, 203, 10, 107, 18
     LTEXT "&Выберите вариант", -1, 14, 37, 173, 11
     COMBOBOX ID_PRESET, 14, 50, 173, 70, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON "&Открыть файл…", ID_BROWSE, 14, 72, 173, 17
@@ -29,13 +31,28 @@ BEGIN
     LTEXT "Наведите мышь на образец", -1, 203, 109, 107, 21
 
     DEFPUSHBUTTON "&Установить курсор", ID_APPLY, 14, 130, 138, 20
-    PUSHBUTTON "&Восстановить прежний", ID_RESTORE, 159, 130, 151, 20
+    PUSHBUTTON "&Восстановить прежние", ID_RESTORE, 159, 130, 151, 20
     LTEXT "", ID_STATUS, 14, 158, 296, 17, SS_NOPREFIX
 END
 
+ID_PACK_DIALOG DIALOGEX 0, 0, 375, 282
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Пак курсоров"
+FONT 10, "Segoe UI", 400, 0, 1
+BEGIN
+    PUSHBUTTON "Открыть &INF…", ID_PACK_INF, 14, 12, 105, 18
+    PUSHBUTTON "Выбрать &папку…", ID_PACK_FOLDER, 125, 12, 115, 18
+    CONTROL "", ID_PACK_ROLES, "SysListView32", WS_BORDER | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 14, 38, 347, 178
+    PUSHBUTTON "&Назначить файл…", ID_PACK_ASSIGN, 14, 222, 117, 18
+    PUSHBUTTON "У&брать файл", ID_PACK_CLEAR, 137, 222, 95, 18
+    LTEXT "", ID_PACK_STATUS, 239, 225, 122, 22, SS_NOPREFIX
+    DEFPUSHBUTTON "&Установить пак", ID_PACK_APPLY, 14, 251, 143, 20
+    PUSHBUTTON "&Закрыть", IDCANCEL, 252, 251, 109, 20
+END
+
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
 FILEFLAGSMASK 0x3fL
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
@@ -45,10 +62,10 @@ BEGIN
         BLOCK "041904b0"
         BEGIN
             VALUE "FileDescription", "Курсор Windows"
-            VALUE "FileVersion", "1.0"
+            VALUE "FileVersion", "1.1.0"
             VALUE "OriginalFilename", "CursorChanger.exe"
             VALUE "ProductName", "Курсор Windows"
-            VALUE "ProductVersion", "1.0"
+            VALUE "ProductVersion", "1.1.0"
         END
     END
     BLOCK "VarFileInfo"

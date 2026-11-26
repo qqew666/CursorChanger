@@ -9,14 +9,10 @@
 #include <stddef.h>
 #include <wchar.h>
 #include "resources.h"
+#include "cursor.h"
 
 #define ARRAYSIZE_INT(a) ((int)ARRAYSIZE(a))
 #define CURSOR_LIMIT (16u * 1024u * 1024u)
-
-static const WCHAR cursorKey[] = L"Control Panel\\Cursors";
-static const WCHAR appKey[] = L"Software\\CursorChanger";
-static const WCHAR arrowValue[] = L"Arrow";
-static const WCHAR backupValue[] = L"PreviousArrow";
 
 static const struct {
     UINT resource;
@@ -28,19 +24,13 @@ static const struct {
     { ID_DARK, L"Тёмная стрелка", L"dark-1.cur" },
 };
 
-typedef struct {
-    DWORD type;
-    DWORD length;
-    BYTE data[65536];
-} ArrowSnapshot;
-
 static HINSTANCE instance;
 static HCURSOR preview;
 static int selectedPreset = -1;
 static WCHAR selectedFile[32768];
 static WCHAR installedFile[MAX_PATH];
 
-static DWORD last_error(void) {
+DWORD cursor_last_error(void) {
     DWORD error = GetLastError();
     return error ? error : ERROR_GEN_FAILURE;
 }
@@ -61,97 +51,6 @@ static void show_error(HWND dialog, const WCHAR *message, DWORD error) {
     MessageBoxW(dialog, full, L"Курсор Windows", MB_OK | MB_ICONERROR);
 }
 
-static LSTATUS current_arrow(HKEY key, ArrowSnapshot *value) {
-    ZeroMemory(value, sizeof(*value));
-    value->length = sizeof(value->data);
-    LSTATUS status = RegQueryValueExW(key, arrowValue, NULL, &value->type,
-                                      value->data, &value->length);
-    if (status == ERROR_FILE_NOT_FOUND) {
-        value->type = REG_NONE;
-        value->length = 0;
-        return ERROR_SUCCESS;
-    }
-    if (status == ERROR_SUCCESS && value->type != REG_SZ && value->type != REG_EXPAND_SZ) {
-        return ERROR_INVALID_DATA;
-    }
-    return status;
-}
-
-static LSTATUS read_backup(ArrowSnapshot *value) {
-    HKEY key;
-    LSTATUS status = RegOpenKeyExW(HKEY_CURRENT_USER, appKey, 0, KEY_QUERY_VALUE, &key);
-    if (status != ERROR_SUCCESS) {
-        return status;
-    }
-
-    DWORD type;
-    DWORD length = sizeof(*value);
-    status = RegQueryValueExW(key, backupValue, NULL, &type, (BYTE *)value, &length);
-    RegCloseKey(key);
-    if (status != ERROR_SUCCESS) {
-        return status;
-    }
-
-    const DWORD header = offsetof(ArrowSnapshot, data);
-    if (type != REG_BINARY || length < header || value->length != length - header) {
-        return ERROR_INVALID_DATA;
-    }
-    if ((value->type == REG_NONE && value->length == 0) ||
-        value->type == REG_SZ || value->type == REG_EXPAND_SZ) {
-        return ERROR_SUCCESS;
-    }
-    return ERROR_INVALID_DATA;
-}
-
-static LSTATUS save_backup(const ArrowSnapshot *value) {
-    HKEY key;
-    LSTATUS status = RegCreateKeyExW(HKEY_CURRENT_USER, appKey, 0, NULL, 0,
-                                    KEY_SET_VALUE, NULL, &key, NULL);
-    if (status == ERROR_SUCCESS) {
-        status = RegSetValueExW(key, backupValue, 0, REG_BINARY, (const BYTE *)value,
-                                offsetof(ArrowSnapshot, data) + value->length);
-        RegCloseKey(key);
-    }
-    return status;
-}
-
-static LSTATUS delete_backup(void) {
-    HKEY key;
-    LSTATUS status = RegOpenKeyExW(HKEY_CURRENT_USER, appKey, 0, KEY_SET_VALUE, &key);
-    if (status == ERROR_SUCCESS) {
-        status = RegDeleteValueW(key, backupValue);
-        RegCloseKey(key);
-    }
-    return status == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : status;
-}
-
-static LSTATUS write_arrow(HKEY key, const ArrowSnapshot *value) {
-    if (value->type == REG_NONE) {
-        LSTATUS status = RegDeleteValueW(key, arrowValue);
-        return status == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : status;
-    }
-    return RegSetValueExW(key, arrowValue, 0, value->type, value->data, value->length);
-}
-
-static DWORD change_arrow(HKEY key, const ArrowSnapshot *next,
-                          const ArrowSnapshot *current, BOOL *rollbackFailed) {
-    LSTATUS status = write_arrow(key, next);
-    if (status != ERROR_SUCCESS) {
-        return status;
-    }
-    SetLastError(ERROR_SUCCESS);
-    if (SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0)) {
-        return ERROR_SUCCESS;
-    }
-
-    DWORD error = last_error();
-    if (write_arrow(key, current) != ERROR_SUCCESS ||
-        !SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0)) {
-        *rollbackFailed = TRUE;
-    }
-    return error;
-}
-
 static DWORD cursor_directory(WCHAR directory[MAX_PATH]) {
     HRESULT result = SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE,
                                      NULL, SHGFP_TYPE_CURRENT, directory);
@@ -162,12 +61,12 @@ static DWORD cursor_directory(WCHAR directory[MAX_PATH]) {
         return ERROR_FILENAME_EXCED_RANGE;
     }
     if (!CreateDirectoryW(directory, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
-        return last_error();
+        return cursor_last_error();
     }
     return ERROR_SUCCESS;
 }
 
-static const WCHAR *cursor_extension(const WCHAR *path) {
+const WCHAR *cursor_extension(const WCHAR *path) {
     const WCHAR *extension = wcsrchr(path, L'.');
     if (extension && _wcsicmp(extension, L".cur") == 0) {
         return L".cur";
@@ -178,7 +77,7 @@ static const WCHAR *cursor_extension(const WCHAR *path) {
     return NULL;
 }
 
-static DWORD open_cursor(const WCHAR *path, HCURSOR *cursor) {
+DWORD open_cursor(const WCHAR *path, HCURSOR *cursor) {
     const WCHAR *extension = cursor_extension(path);
     if (!extension) {
         return ERROR_INVALID_DATA;
@@ -187,7 +86,7 @@ static DWORD open_cursor(const WCHAR *path, HCURSOR *cursor) {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) {
-        return last_error();
+        return cursor_last_error();
     }
 
     LARGE_INTEGER size;
@@ -195,7 +94,7 @@ static DWORD open_cursor(const WCHAR *path, HCURSOR *cursor) {
     DWORD received;
     DWORD error = ERROR_SUCCESS;
     if (!GetFileSizeEx(file, &size) || !ReadFile(file, header, sizeof(header), &received, NULL)) {
-        error = last_error();
+        error = cursor_last_error();
     } else if (size.QuadPart > CURSOR_LIMIT || received != sizeof(header)) {
         error = ERROR_INVALID_DATA;
     } else if (extension[1] == L'c') {
@@ -214,7 +113,7 @@ static DWORD open_cursor(const WCHAR *path, HCURSOR *cursor) {
     SetLastError(ERROR_SUCCESS);
     *cursor = (HCURSOR)LoadImageW(NULL, path, IMAGE_CURSOR, 0, 0,
                                   LR_LOADFROMFILE | LR_DEFAULTSIZE);
-    return *cursor ? ERROR_SUCCESS : last_error();
+    return *cursor ? ERROR_SUCCESS : cursor_last_error();
 }
 
 static DWORD write_preset(int index, const WCHAR *path) {
@@ -224,7 +123,7 @@ static DWORD write_preset(int index, const WCHAR *path) {
 
     HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(presets[index].resource), RT_RCDATA);
     if (!resource) {
-        return last_error();
+        return cursor_last_error();
     }
     DWORD size = SizeofResource(instance, resource);
     const void *data = LockResource(LoadResource(instance, resource));
@@ -239,24 +138,65 @@ static DWORD write_preset(int index, const WCHAR *path) {
     HANDLE file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) {
-        return last_error();
+        return cursor_last_error();
     }
 
     DWORD written;
     DWORD error = ERROR_SUCCESS;
     if (!WriteFile(file, data, size, &written, NULL)) {
-        error = last_error();
+        error = cursor_last_error();
     } else if (written != size) {
         error = ERROR_WRITE_FAULT;
     }
     CloseHandle(file);
     if (error == ERROR_SUCCESS && !MoveFileExW(temporary, path, MOVEFILE_WRITE_THROUGH)) {
-        error = last_error();
+        error = cursor_last_error();
     }
     if (error != ERROR_SUCCESS) {
         DeleteFileW(temporary);
     }
     return error;
+}
+
+static void remove_staged_file(const WCHAR *path) {
+    SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
+    DeleteFileW(path);
+}
+
+static DWORD validate_cursor_file(const WCHAR *path) {
+    HCURSOR cursor;
+    DWORD error = open_cursor(path, &cursor);
+    if (error == ERROR_SUCCESS) {
+        DestroyCursor(cursor);
+    }
+    return error;
+}
+
+static DWORD stage_cursor(const WCHAR *source, const WCHAR *directory, WCHAR path[MAX_PATH]) {
+    DWORD error = validate_cursor_file(source);
+    if (error != ERROR_SUCCESS) {
+        return error;
+    }
+
+    GUID id;
+    WCHAR name[40], target[MAX_PATH];
+    if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(&id, name, ARRAYSIZE_INT(name))) {
+        return ERROR_GEN_FAILURE;
+    }
+    if (FAILED(StringCchPrintfW(target, ARRAYSIZE(target), L"%ls\\%ls%ls", directory,
+                                 name, cursor_extension(source)))) {
+        return ERROR_FILENAME_EXCED_RANGE;
+    }
+    if (!CopyFileW(source, target, TRUE)) {
+        return cursor_last_error();
+    }
+    error = validate_cursor_file(target);
+    if (error != ERROR_SUCCESS) {
+        remove_staged_file(target);
+        return error;
+    }
+    StringCchCopyW(path, MAX_PATH, target);
+    return ERROR_SUCCESS;
 }
 
 static DWORD install_file(void) {
@@ -269,49 +209,27 @@ static DWORD install_file(void) {
     if (error != ERROR_SUCCESS) {
         return error;
     }
+    if (selectedPreset < 0) {
+        return stage_cursor(selectedFile, directory, installedFile);
+    }
 
     WCHAR path[MAX_PATH];
-    if (selectedPreset >= 0) {
-        if (FAILED(StringCchPrintfW(path, ARRAYSIZE(path), L"%ls\\%ls", directory,
-                                     presets[selectedPreset].filename))) {
-            return ERROR_FILENAME_EXCED_RANGE;
-        }
-        error = write_preset(selectedPreset, path);
-    } else {
-        GUID id;
-        WCHAR name[40];
-        if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(&id, name, ARRAYSIZE_INT(name))) {
-            return ERROR_GEN_FAILURE;
-        }
-        if (FAILED(StringCchPrintfW(path, ARRAYSIZE(path), L"%ls\\%ls%ls", directory,
-                                     name, cursor_extension(selectedFile)))) {
-            return ERROR_FILENAME_EXCED_RANGE;
-        }
-        HCURSOR source;
-        error = open_cursor(selectedFile, &source);
-        if (error == ERROR_SUCCESS) {
-            DestroyCursor(source);
-            if (!CopyFileW(selectedFile, path, TRUE)) {
-                error = last_error();
-            }
-        }
+    if (FAILED(StringCchPrintfW(path, ARRAYSIZE(path), L"%ls\\%ls", directory,
+                                 presets[selectedPreset].filename))) {
+        return ERROR_FILENAME_EXCED_RANGE;
     }
-    if (error != ERROR_SUCCESS) {
-        return error;
+    error = write_preset(selectedPreset, path);
+    if (error == ERROR_SUCCESS) {
+        error = validate_cursor_file(path);
     }
+    if (error == ERROR_SUCCESS) {
+        StringCchCopyW(installedFile, ARRAYSIZE(installedFile), path);
+    }
+    return error;
+}
 
-    HCURSOR staged;
-    error = open_cursor(path, &staged);
-    if (error != ERROR_SUCCESS) {
-        if (selectedPreset < 0) {
-            SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
-            DeleteFileW(path);
-        }
-        return error;
-    }
-    DestroyCursor(staged);
-    StringCchCopyW(installedFile, ARRAYSIZE(installedFile), path);
-    return ERROR_SUCCESS;
+static void update_restore_button(HWND dialog) {
+    EnableWindow(GetDlgItem(dialog, ID_RESTORE), cursor_backup_available());
 }
 
 static void apply_cursor(HWND dialog) {
@@ -321,66 +239,33 @@ static void apply_cursor(HWND dialog) {
         return;
     }
 
-    ArrowSnapshot current, next;
-    HKEY key;
-    BOOL rollbackFailed = FALSE;
-    LSTATUS status = RegCreateKeyExW(HKEY_CURRENT_USER, cursorKey, 0, NULL, 0,
-                                   KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &key, NULL);
-    if (status == ERROR_SUCCESS) {
-        status = current_arrow(key, &current);
-        if (status == ERROR_SUCCESS) {
-            status = read_backup(&next);
-            if (status == ERROR_FILE_NOT_FOUND) {
-                status = save_backup(&current);
-            }
-        }
-        if (status == ERROR_SUCCESS) {
-            next.type = REG_SZ;
-            next.length = (DWORD)((wcslen(installedFile) + 1) * sizeof(WCHAR));
-            CopyMemory(next.data, installedFile, next.length);
-            status = change_arrow(key, &next, &current, &rollbackFailed);
-        }
-        RegCloseKey(key);
-    }
-
-    EnableWindow(GetDlgItem(dialog, ID_RESTORE), read_backup(&next) == ERROR_SUCCESS);
-    if (status != ERROR_SUCCESS) {
-        show_error(dialog, rollbackFailed ? L"Windows не подтвердила смену курсора. "
-                   L"Воспользуйтесь кнопкой «Восстановить прежний»."
-                   : L"Не удалось установить курсор.", status);
+    CursorFiles files = {0};
+    StringCchCopyW(files.paths[ARROW_ROLE], MAX_PATH, installedFile);
+    BOOL rollbackFailed;
+    error = apply_cursor_files(&files, &rollbackFailed);
+    update_restore_button(dialog);
+    if (error != ERROR_SUCCESS) {
+        show_error(dialog, rollbackFailed ? L"Не удалось полностью вернуть настройки. "
+                   L"Воспользуйтесь кнопкой «Восстановить прежние»."
+                   : L"Не удалось установить курсор.", error);
     } else {
-        SetDlgItemTextW(dialog, ID_STATUS, L"Курсор установлен и сохранён для вашей учётной записи.");
+        SetDlgItemTextW(dialog, ID_STATUS, L"Основной указатель установлен.");
     }
 }
 
 static void restore_cursor(HWND dialog) {
-    ArrowSnapshot saved, current;
-    LSTATUS status = read_backup(&saved);
-    HKEY key;
-    BOOL rollbackFailed = FALSE;
-    if (status == ERROR_SUCCESS) {
-        status = RegOpenKeyExW(HKEY_CURRENT_USER, cursorKey, 0,
-                              KEY_QUERY_VALUE | KEY_SET_VALUE, &key);
-        if (status == ERROR_SUCCESS) {
-            status = current_arrow(key, &current);
-            if (status == ERROR_SUCCESS) {
-                status = change_arrow(key, &saved, &current, &rollbackFailed);
-            }
-            RegCloseKey(key);
-        }
-    }
-    if (status != ERROR_SUCCESS) {
-        show_error(dialog, L"Не удалось восстановить прежний курсор.", status);
-        return;
-    }
-
-    SetDlgItemTextW(dialog, ID_STATUS, L"Прежний курсор восстановлен.");
-    status = delete_backup();
-    if (status == ERROR_SUCCESS) {
+    BOOL restored, rollbackFailed;
+    DWORD error = restore_cursor_files(&restored, &rollbackFailed);
+    if (restored) {
+        SetDlgItemTextW(dialog, ID_STATUS, L"Прежние указатели восстановлены.");
         SetFocus(GetDlgItem(dialog, ID_PRESET));
-        EnableWindow(GetDlgItem(dialog, ID_RESTORE), FALSE);
-    } else {
-        show_error(dialog, L"Курсор восстановлен, но не удалось удалить резервную копию.", status);
+    }
+    update_restore_button(dialog);
+    if (error != ERROR_SUCCESS) {
+        const WCHAR *message = restored ? L"Указатели восстановлены. Не удалось удалить резервную копию."
+                              : rollbackFailed ? L"Часть настроек восстановлена. Попробуйте ещё раз."
+                              : L"Не удалось восстановить прежние указатели.";
+        show_error(dialog, message, error);
     }
 }
 
@@ -418,7 +303,7 @@ static void select_preset(HWND dialog, int index) {
                                         IMAGE_CURSOR, 0, 0, LR_DEFAULTSIZE);
     if (!cursor) {
         SendDlgItemMessageW(dialog, ID_PRESET, CB_SETCURSEL, selectedPreset, 0);
-        show_error(dialog, L"Не удалось открыть готовый курсор.", last_error());
+        show_error(dialog, L"Не удалось открыть готовый курсор.", cursor_last_error());
         return;
     }
     selectedPreset = index;
@@ -426,21 +311,31 @@ static void select_preset(HWND dialog, int index) {
     show_preview(dialog, cursor, L"");
 }
 
-static void browse_cursor(HWND dialog) {
-    WCHAR path[ARRAYSIZE(selectedFile)] = L"";
+static const WCHAR cursorFilter[] = L"Файлы курсоров (*.cur, *.ani)\0*.cur;*.ani\0";
+
+static BOOL browse_file(HWND dialog, const WCHAR *filter, const WCHAR *title,
+                        WCHAR *path, DWORD length) {
+    path[0] = L'\0';
     OPENFILENAMEW picker = {
         .lStructSize = sizeof(picker), .hwndOwner = dialog,
-        .lpstrFilter = L"Файлы курсоров (*.cur, *.ani)\0*.cur;*.ani\0",
-        .lpstrFile = path, .nMaxFile = ARRAYSIZE(path),
-        .lpstrTitle = L"Выберите файл курсора",
+        .lpstrFilter = filter, .lpstrFile = path, .nMaxFile = length,
+        .lpstrTitle = title,
         .Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
                  OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_DONTADDTORECENT,
     };
-    if (!GetOpenFileNameW(&picker)) {
-        DWORD error = CommDlgExtendedError();
-        if (error) {
-            show_error(dialog, L"Не удалось открыть окно выбора файла.", error);
-        }
+    if (GetOpenFileNameW(&picker)) {
+        return TRUE;
+    }
+    DWORD error = CommDlgExtendedError();
+    if (error) {
+        show_error(dialog, L"Не удалось открыть окно выбора файла.", error);
+    }
+    return FALSE;
+}
+
+static void browse_cursor(HWND dialog) {
+    WCHAR path[ARRAYSIZE(selectedFile)];
+    if (!browse_file(dialog, cursorFilter, L"Выберите файл курсора", path, ARRAYSIZE(path))) {
         return;
     }
 
@@ -455,8 +350,236 @@ static void browse_cursor(HWND dialog) {
     installedFile[0] = L'\0';
     StringCchCopyW(selectedFile, ARRAYSIZE(selectedFile), path);
     SendDlgItemMessageW(dialog, ID_PRESET, CB_SETCURSEL, (WPARAM)-1, 0);
-    show_preview(dialog, cursor, path + picker.nFileOffset);
+    show_preview(dialog, cursor, cursor_filename(path));
     SetFocus(GetDlgItem(dialog, ID_APPLY));
+}
+
+static int selected_role(HWND dialog) {
+    return ListView_GetNextItem(GetDlgItem(dialog, ID_PACK_ROLES), -1, LVNI_SELECTED);
+}
+
+static void update_pack_dialog(HWND dialog, const CursorFiles *files) {
+    HWND list = GetDlgItem(dialog, ID_PACK_ROLES);
+    int count = 0;
+    for (int role = 0; role < CURSOR_ROLE_COUNT; role++) {
+        const WCHAR *path = files->paths[role];
+        const WCHAR *caption = *path ? cursor_filename(path) : L"—";
+        ListView_SetItemText(list, role, 1, (LPWSTR)caption);
+        count += *path != L'\0';
+    }
+    WCHAR status[80];
+    StringCchPrintfW(status, ARRAYSIZE(status), L"Назначено %d из %d указателей.", count, CURSOR_ROLE_COUNT);
+    SetDlgItemTextW(dialog, ID_PACK_STATUS, status);
+    int role = selected_role(dialog);
+    EnableWindow(GetDlgItem(dialog, ID_PACK_ASSIGN), role >= 0);
+    EnableWindow(GetDlgItem(dialog, ID_PACK_CLEAR), role >= 0 && *files->paths[role]);
+    EnableWindow(GetDlgItem(dialog, ID_PACK_APPLY), count != 0);
+}
+
+static void browse_pack_inf(HWND dialog, CursorFiles *files) {
+    WCHAR path[MAX_PATH];
+    if (!browse_file(dialog, L"Файлы схем курсоров (*.inf)\0*.inf\0",
+                      L"Откройте INF из папки с курсорами", path, ARRAYSIZE(path))) {
+        return;
+    }
+    CursorFiles imported = {0};
+    WCHAR missing[MAX_PATH] = L"";
+    DWORD error = import_cursor_inf(path, &imported, missing);
+    if (error != ERROR_SUCCESS) {
+        WCHAR message[MAX_PATH + 100];
+        if (*missing) {
+            StringCchPrintfW(message, ARRAYSIZE(message),
+                             error == ERROR_DUP_NAME ? L"В папке пака несколько файлов «%ls»."
+                                                    : L"В папке пака не найден файл «%ls».", missing);
+        } else {
+            StringCchCopyW(message, ARRAYSIZE(message), L"Не удалось прочитать схему из INF.");
+        }
+        show_error(dialog, message, error);
+        return;
+    }
+    *files = imported;
+    update_pack_dialog(dialog, files);
+}
+
+static void browse_pack_folder(HWND dialog, CursorFiles *files) {
+    HRESULT initialized = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (FAILED(initialized)) {
+        show_error(dialog, L"Не удалось открыть выбор папки.", HRESULT_CODE(initialized));
+        return;
+    }
+    BROWSEINFOW picker = {
+        .hwndOwner = dialog, .lpszTitle = L"Выберите папку с файлами .cur и .ani",
+        .ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+    };
+    PIDLIST_ABSOLUTE item = SHBrowseForFolderW(&picker);
+    if (item) {
+        WCHAR folder[MAX_PATH];
+        CursorFiles imported = {0};
+        DWORD error = SHGetPathFromIDListW(item, folder) ? import_cursor_folder(folder, &imported)
+                                                        : ERROR_PATH_NOT_FOUND;
+        if (error == ERROR_SUCCESS) {
+            *files = imported;
+            update_pack_dialog(dialog, files);
+        } else if (error == ERROR_NOT_FOUND) {
+            MessageBoxW(dialog, L"По именам файлов не удалось определить роли. "
+                        L"Выберите роль в списке и нажмите «Назначить файл».",
+                        L"Пак курсоров", MB_OK | MB_ICONINFORMATION);
+        } else {
+            show_error(dialog, L"Не удалось прочитать папку с курсорами.", error);
+        }
+        CoTaskMemFree(item);
+    }
+    CoUninitialize();
+}
+
+static void assign_pack_cursor(HWND dialog, CursorFiles *files) {
+    int role = selected_role(dialog);
+    WCHAR path[MAX_PATH];
+    if (role < 0 || !browse_file(dialog, cursorFilter, cursor_roles[role].title, path, ARRAYSIZE(path))) {
+        return;
+    }
+
+    DWORD error = validate_cursor_file(path);
+    if (error == ERROR_SUCCESS) {
+        StringCchCopyW(files->paths[role], MAX_PATH, path);
+        update_pack_dialog(dialog, files);
+    } else {
+        show_error(dialog, L"Не удалось открыть курсор. Выберите исправный файл .cur или .ani.", error);
+    }
+}
+
+static void apply_pack(HWND dialog, const CursorFiles *files) {
+    WCHAR directory[MAX_PATH];
+    DWORD error = cursor_directory(directory);
+    if (error != ERROR_SUCCESS) {
+        show_error(dialog, L"Не удалось открыть папку для установки курсоров.", error);
+        return;
+    }
+
+    CursorFiles staged = {0};
+    BOOL created[CURSOR_ROLE_COUNT] = {FALSE}, rollbackFailed = FALSE;
+    int role;
+    for (role = 0; role < CURSOR_ROLE_COUNT; role++) {
+        const WCHAR *source = files->paths[role];
+        if (!*source) {
+            continue;
+        }
+        int duplicate = 0;
+        while (duplicate < role && _wcsicmp(files->paths[duplicate], source) != 0) {
+            duplicate++;
+        }
+        if (duplicate < role) {
+            StringCchCopyW(staged.paths[role], MAX_PATH, staged.paths[duplicate]);
+        } else {
+            error = stage_cursor(source, directory, staged.paths[role]);
+            if (error != ERROR_SUCCESS) {
+                break;
+            }
+            created[role] = TRUE;
+        }
+    }
+    if (error == ERROR_SUCCESS) {
+        error = apply_cursor_files(&staged, &rollbackFailed);
+    }
+    if (error == ERROR_SUCCESS) {
+        EndDialog(dialog, IDOK);
+        return;
+    }
+    if (!rollbackFailed) {
+        for (int i = 0; i < CURSOR_ROLE_COUNT; i++) {
+            if (created[i]) {
+                remove_staged_file(staged.paths[i]);
+            }
+        }
+    }
+
+    if (role < CURSOR_ROLE_COUNT) {
+        WCHAR message[MAX_PATH + 100];
+        StringCchPrintfW(message, ARRAYSIZE(message), L"Не удалось сохранить курсор «%ls».",
+                         cursor_filename(files->paths[role]));
+        show_error(dialog, message, error);
+    } else {
+        show_error(dialog, rollbackFailed ? L"Не удалось полностью вернуть настройки. "
+                   L"Закройте окно и нажмите «Восстановить прежние»." : L"Не удалось установить пак.", error);
+    }
+}
+
+static INT_PTR CALLBACK pack_dialog(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) {
+    CursorFiles *files = (CursorFiles *)GetWindowLongPtrW(dialog, DWLP_USER);
+    switch (message) {
+    case WM_INITDIALOG: {
+        files = (CursorFiles *)lParam;
+        SetWindowLongPtrW(dialog, DWLP_USER, lParam);
+        HWND list = GetDlgItem(dialog, ID_PACK_ROLES);
+        ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        RECT box;
+        GetClientRect(list, &box);
+        LVCOLUMNW column = {
+            .mask = LVCF_TEXT | LVCF_WIDTH, .pszText = L"Роль указателя", .cx = box.right * 43 / 100,
+        };
+        ListView_InsertColumn(list, 0, &column);
+        column.pszText = L"Файл";
+        column.cx = box.right - column.cx - GetSystemMetrics(SM_CXVSCROLL);
+        ListView_InsertColumn(list, 1, &column);
+        for (int role = 0; role < CURSOR_ROLE_COUNT; role++) {
+            LVITEMW item = { .mask = LVIF_TEXT, .iItem = role, .pszText = (LPWSTR)cursor_roles[role].title };
+            ListView_InsertItem(list, &item);
+        }
+        ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        update_pack_dialog(dialog, files);
+        return TRUE;
+    }
+    case WM_NOTIFY: {
+        const NMHDR *notice = (const NMHDR *)lParam;
+        if (notice->idFrom == ID_PACK_ROLES) {
+            if (notice->code == NM_DBLCLK) {
+                if (((const NMITEMACTIVATE *)lParam)->iItem >= 0) {
+                    assign_pack_cursor(dialog, files);
+                }
+            } else if (notice->code == LVN_ITEMCHANGED) {
+                const NMLISTVIEW *change = (const NMLISTVIEW *)lParam;
+                if ((change->uChanged & LVIF_STATE) &&
+                    ((change->uNewState ^ change->uOldState) & LVIS_SELECTED)) {
+                    int role = selected_role(dialog);
+                    EnableWindow(GetDlgItem(dialog, ID_PACK_ASSIGN), role >= 0);
+                    EnableWindow(GetDlgItem(dialog, ID_PACK_CLEAR), role >= 0 && *files->paths[role]);
+                }
+            }
+        }
+        break;
+    }
+    case WM_COMMAND:
+        switch (LOWORD(wParam)) {
+        case ID_PACK_INF:
+            browse_pack_inf(dialog, files);
+            return TRUE;
+        case ID_PACK_FOLDER:
+            browse_pack_folder(dialog, files);
+            return TRUE;
+        case ID_PACK_ASSIGN:
+            assign_pack_cursor(dialog, files);
+            return TRUE;
+        case ID_PACK_CLEAR: {
+            int role = selected_role(dialog);
+            if (role >= 0) {
+                *files->paths[role] = L'\0';
+                update_pack_dialog(dialog, files);
+            }
+            return TRUE;
+        }
+        case ID_PACK_APPLY:
+            apply_pack(dialog, files);
+            return TRUE;
+        case IDCANCEL:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
+        break;
+    case WM_CLOSE:
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static INT_PTR CALLBACK main_dialog(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -469,11 +592,10 @@ static INT_PTR CALLBACK main_dialog(HWND dialog, UINT message, WPARAM wParam, LP
         for (int i = 0; i < ARRAYSIZE_INT(presets); i++) {
             SendDlgItemMessageW(dialog, ID_PRESET, CB_ADDSTRING, 0, (LPARAM)presets[i].label);
         }
-        ArrowSnapshot backup;
-        BOOL saved = read_backup(&backup) == ERROR_SUCCESS;
-        EnableWindow(GetDlgItem(dialog, ID_RESTORE), saved);
+        BOOL saved = cursor_backup_available();
+        update_restore_button(dialog);
         EnableWindow(GetDlgItem(dialog, ID_APPLY), FALSE);
-        SetDlgItemTextW(dialog, ID_STATUS, saved ? L"Сохранена предыдущая настройка курсора." : L"");
+        SetDlgItemTextW(dialog, ID_STATUS, saved ? L"Сохранены предыдущие настройки указателей." : L"");
         SendDlgItemMessageW(dialog, ID_PRESET, CB_SETCURSEL, 0, 0);
         select_preset(dialog, 0);
         return TRUE;
@@ -509,6 +631,18 @@ static INT_PTR CALLBACK main_dialog(HWND dialog, UINT message, WPARAM wParam, LP
                 apply_cursor(dialog);
             }
             return TRUE;
+        case ID_PACK: {
+            CursorFiles pack = {0};
+            INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(ID_PACK_DIALOG),
+                                              dialog, pack_dialog, (LPARAM)&pack);
+            update_restore_button(dialog);
+            if (result == IDOK) {
+                SetDlgItemTextW(dialog, ID_STATUS, L"Пак курсоров установлен.");
+            } else if (result == -1) {
+                show_error(dialog, L"Не удалось открыть окно пака.", cursor_last_error());
+            }
+            return TRUE;
+        }
         case ID_RESTORE:
             restore_cursor(dialog);
             return TRUE;
@@ -546,11 +680,11 @@ int WINAPI wWinMain(HINSTANCE executable, HINSTANCE previous, PWSTR arguments, i
         return 0;
     }
 
-    INITCOMMONCONTROLSEX controls = { sizeof(controls), ICC_STANDARD_CLASSES };
+    INITCOMMONCONTROLSEX controls = { sizeof(controls), ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES };
     InitCommonControlsEx(&controls);
     INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(ID_MAIN), NULL, main_dialog, 0);
     if (result == -1) {
-        show_error(NULL, L"Не удалось открыть главное окно.", last_error());
+        show_error(NULL, L"Не удалось открыть главное окно.", cursor_last_error());
     }
     if (preview) {
         DestroyCursor(preview);
